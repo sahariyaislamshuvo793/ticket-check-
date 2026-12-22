@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chandra ⇄ Cox's Bazar | 3D Bus Supervisor</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Google Fonts: Inter & Hind Siliguri -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Leaflet.js CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- SheetJS (xlsx) for Excel Export -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Hind Siliguri', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #070b14;
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(16, 185, 129, 0.12) 0px, transparent 45%),
+                radial-gradient(at 100% 0%, rgba(6, 182, 212, 0.12) 0px, transparent 45%),
+                radial-gradient(at 50% 100%, rgba(244, 63, 94, 0.08) 0px, transparent 50%);
+            color: #f1f5f9;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .glass {
+            background: rgba(15, 23, 42, 0.68);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+        }
+
+        .glass-strong {
+            background: rgba(11, 17, 32, 0.90);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+
+        /* 3D Tab Buttons */
+        .tab-3d {
+            transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+            transform-style: preserve-3d;
+            box-shadow: 0 6px 0 rgba(15, 23, 42, 0.85), 0 10px 20px rgba(0, 0, 0, 0.3);
+        }
+        .tab-3d:hover {
+            transform: translateY(-3px) rotateX(6deg);
+            box-shadow: 0 9px 0 rgba(15, 23, 42, 0.85), 0 14px 26px rgba(6, 182, 212, 0.22);
+        }
+        .tab-3d.active {
+            transform: translateY(1px);
+            box-shadow: 0 3px 0 rgba(8, 145, 178, 0.85), 0 0 25px rgba(6, 182, 212, 0.45);
+        }
+
+        /* 3D Seat Container Perspective */
+        .bus-3d-stage {
+            perspective: 1100px;
+        }
+        .bus-deck-card {
+            transform: rotateX(3deg);
+            transform-style: preserve-3d;
+            transition: transform 0.35s ease;
+        }
+        .bus-deck-card:hover {
+            transform: rotateX(0deg);
+        }
+
+        /* 3D Seat Styling */
+        .seat-btn {
+            position: relative;
+            transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            transform-style: preserve-3d;
+            cursor: pointer;
+            user-select: none;
+        }
+        .seat-btn::before {
+            content: '';
+            position: absolute;
+            top: 3px;
+            left: 4px;
+            right: 4px;
+            height: 4px;
+            border-radius: 4px 4px 0 0;
+            background: rgba(255, 255, 255, 0.28);
+            pointer-events: none;
+        }
+        .seat-btn:hover {
+            transform: translateY(-5px) scale(1.06) translateZ(10px);
+            z-index: 20;
+        }
+        .seat-btn:active {
+            transform: translateY(1px) scale(0.97);
+        }
+
+        .seat-male {
+            background: linear-gradient(145deg, #ef4444, #b91c1c);
+            border: 1px solid rgba(254, 202, 202, 0.4);
+            box-shadow: 0 5px 0 #7f1d1d, 0 8px 14px rgba(239, 68, 68, 0.35);
+            color: #fff;
+        }
+        .seat-female {
+            background: linear-gradient(145deg, #ec4899, #be185d);
+            border: 1px solid rgba(251, 207, 232, 0.5);
+            box-shadow: 0 5px 0 #831843, 0 8px 14px rgba(236, 72, 153, 0.4);
+            color: #fff;
+        }
+        .seat-available {
+            background: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(148, 163, 184, 0.08));
+            border: 1px solid rgba(255, 255, 255, 0.32);
+            box-shadow: 0 5px 0 rgba(30, 41, 59, 0.9), 0 8px 14px rgba(0, 0, 0, 0.25);
+            color: #e2e8f0;
+        }
+        .seat-nearest {
+            animation: pulse-ring 1.6s infinite;
+            outline: 2px solid #22d3ee;
+            outline-offset: 2px;
+        }
+
+        @keyframes pulse-ring {
+            0%, 100% { box-shadow: 0 5px 0 #0891b2, 0 0 12px rgba(34, 211, 238, 0.65); }
+            50% { box-shadow: 0 5px 0 #0891b2, 0 0 26px rgba(34, 211, 238, 1); }
+        }
+
+        #map {
+            height: 390px;
+            width: 100%;
+            border-radius: 1rem;
+            z-index: 10;
+        }
+        .leaflet-popup-content-wrapper {
+            background: rgba(15, 23, 42, 0.95) !important;
+            color: #f8fafc !important;
+            border: 1px solid rgba(34, 211, 238, 0.35);
+            border-radius: 0.75rem !important;
+            backdrop-filter: blur(8px);
+        }
+        .leaflet-popup-tip {
+            background: rgba(15, 23, 42, 0.95) !important;
+        }
+
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+        ::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, 0.35); border-radius: 999px; }
+
+        input[type=range] { -webkit-appearance: none; background: transparent; }
+        input[type=range]::-webkit-slider-runnable-track {
+            height: 8px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #10b981, #06b6d4, #f43f5e);
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            background: #ffffff;
+            border: 3px solid #06b6d4;
+            margin-top: -6px;
+            box-shadow: 0 0 12px rgba(6, 182, 212, 0.8);
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="p-3 sm:p-5 lg:p-6">
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[120] hidden px-5 py-3 rounded-2xl glass-strong border border-cyan-400/50 text-cyan-200 font-medium text-sm shadow-2xl flex items-center gap-2 transition-all">
+        <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+        <span id="toast-msg">Saved successfully!</span>
+    </div>
+
+    <!-- Custom In-Page Clear Confirmation Modal (No confirm()) -->
+    <div id="clear-modal" class="fixed inset-0 z-[110] hidden items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+        <div class="glass-strong w-full max-w-sm rounded-3xl p-5 space-y-4 border border-rose-500/40 shadow-2xl">
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center text-rose-400 shrink-0">
+                    <i data-lucide="trash-2" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h3 class="font-bold text-white text-base">Clear All Seats?</h3>
+                    <p class="text-xs text-slate-400">সব সিট মুছে ০ (খালি) করে দেবেন?</p>
+                </div>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+                This will wipe all saved passenger notes for <strong id="clear-scope-label" class="text-rose-300">all 3 buses</strong> back to 0 empty seats.
+            </p>
+            <div class="flex items-center justify-end gap-2 pt-1">
+                <button onclick="closeClearModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition">Cancel</button>
+                <button onclick="confirmClearAll()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-lg shadow-rose-600/25 transition active:scale-95">Yes, Clear All (মুছুন)</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Container -->
+    <div class="max-w-7xl mx-auto space-y-5">
+
+        <!-- Header -->
+        <header class="glass rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div class="flex items-center gap-3.5">
+                <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-400 to-emerald-500 flex items-center justify-center shadow-lg shadow-cyan-500/25 shrink-0">
+                    <i data-lucide="bus" class="w-6 h-6 text-slate-950 stroke-[2.5]"></i>
+                </div>
+                <div>
+                    <h1 id="header-route-title" class="text-xl sm:text-2xl font-extrabold tracking-tight bg-gradient-to-r from-white via-cyan-200 to-emerald-300 bg-clip-text text-transparent">
+                        Chandra → Cox's Bazar
+                    </h1>
+                    <p class="text-xs sm:text-sm text-slate-400">
+                        3D Supervisor Control Panel • <span class="text-cyan-400 font-medium">সব সিট শুরুতে ০ (খালি)</span>
+                    </p>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex flex-wrap items-center gap-2">
+                <button onclick="exportCurrentBusExcel()" class="px-3.5 py-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 text-xs sm:text-sm font-semibold flex items-center gap-2 transition active:scale-95">
+                    <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                    <span>Current Bus XL</span>
+                </button>
+                <button onclick="exportAllBusesExcel()" class="px-3.5 py-2.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-300 text-xs sm:text-sm font-semibold flex items-center gap-2 transition active:scale-95">
+                    <i data-lucide="layers" class="w-4 h-4"></i>
+                    <span>All 3 Buses XL</span>
+                </button>
+                <button onclick="openClearModal()" class="px-3.5 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-300 text-xs sm:text-sm font-semibold flex items-center gap-2 transition active:scale-95">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    <span>Clear / Reset All</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Route Direction Toggle -->
+        <section class="glass rounded-2xl p-2.5 flex flex-col sm:flex-row items-center justify-between gap-2.5">
+            <div class="flex items-center gap-2 text-xs font-semibold text-slate-300 px-2">
+                <i data-lucide="arrow-left-right" class="w-4 h-4 text-cyan-400"></i>
+                <span>Trip Direction (যাত্রার দিক):</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2 w-full sm:w-auto">
+                <button id="dir-going" onclick="setDirection('going')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-lg">
+                    Chandra → Cox's Bazar
+                </button>
+                <button id="dir-return" onclick="setDirection('return')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition bg-slate-900/80 text-slate-300 border border-white/10 hover:border-cyan-400/40">
+                    Cox's Bazar → Chandra
+                </button>
+            </div>
+        </section>
+
+        <!-- 3D Bus Category Selector Tabs -->
+        <section class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+            <button id="tab-suite" onclick="switchBus('suite')" class="tab-3d active rounded-2xl p-4 text-left border border-cyan-400/50 bg-gradient-to-br from-cyan-500/25 via-slate-900/90 to-slate-950/90">
+                <div class="flex items-center justify-between mb-1.5">
+                    <span class="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-400/20 text-cyan-300">1st Class</span>
+                    <i data-lucide="crown" class="w-5 h-5 text-amber-400"></i>
+                </div>
+                <div class="text-lg font-bold text-white">Suite Class (সুইট ক্লাস)</div>
+                <div class="text-xs text-slate-400 mt-0.5">43 Seats • Lower & Upper Deck</div>
+            </button>
+
+            <button id="tab-sleeper" onclick="switchBus('sleeper')" class="tab-3d rounded-2xl p-4 text-left border border-white/10 bg-slate-900/75 hover:border-cyan-400/40">
+                <div class="flex items-center justify-between mb-1.5">
+                    <span class="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-400/20 text-purple-300">2nd Category</span>
+                    <i data-lucide="bed-double" class="w-5 h-5 text-purple-400"></i>
+                </div>
+                <div class="text-lg font-bold text-white">Sleeper Coach (স্লিপার কোচ)</div>
+                <div class="text-xs text-slate-400 mt-0.5">30 Seats • Lower & Upper Deck</div>
+            </button>
+
+            <button id="tab-economy" onclick="switchBus('economy')" class="tab-3d rounded-2xl p-4 text-left border border-white/10 bg-slate-900/75 hover:border-cyan-400/40">
+                <div class="flex items-center justify-between mb-1.5">
+                    <span class="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-300">3rd Category</span>
+                    <i data-lucide="armchair" class="w-5 h-5 text-emerald-400"></i>
+                </div>
+                <div class="text-lg font-bold text-white">Economy AC (ইকোনমি এসি)</div>
+                <div class="text-xs text-slate-400 mt-0.5">40 Seats • Single Deck (2x2)</div>
+            </button>
+        </section>
+
+        <!-- Stats Summary Bar -->
+        <section class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="glass rounded-2xl p-3.5 flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center text-cyan-400">
+                    <i data-lucide="grid" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <div class="text-[11px] text-slate-400 uppercase font-semibold">Total Seats</div>
+                    <div id="stat-total" class="text-xl font-extrabold text-white">43</div>
+                </div>
+            </div>
+
+            <div class="glass rounded-2xl p-3.5 flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-rose-500/20 flex items-center justify-center text-rose-400">
+                    <i data-lucide="users" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <div class="text-[11px] text-slate-400 uppercase font-semibold">Filled (M / F)</div>
+                    <div class="text-xl font-extrabold text-white flex items-baseline gap-1.5">
+                        <span id="stat-sold">0</span>
+                        <span id="stat-mf" class="text-xs font-medium text-pink-300">(0M / 0F)</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass rounded-2xl p-3.5 flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-emerald-500/20 flex items-center justify-center text-emerald-400">
+                    <i data-lucide="check-circle" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <div class="text-[11px] text-slate-400 uppercase font-semibold">Empty (খালি)</div>
+                    <div id="stat-avail" class="text-xl font-extrabold text-emerald-300">43</div>
+                </div>
+            </div>
+
+            <div class="glass rounded-2xl p-3.5 flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center text-amber-400">
+                    <i data-lucide="map-pin" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <div class="text-[11px] text-slate-400 uppercase font-semibold">Drop-offs</div>
+                    <div id="stat-dropoffs" class="text-xl font-extrabold text-amber-300">0</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Closest Drop-off Highlight Alert Banner -->
+        <section id="nearest-alert" class="glass rounded-2xl p-4 border border-cyan-400/50 bg-gradient-to-r from-cyan-500/15 via-slate-900/80 to-emerald-500/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-start sm:items-center gap-3.5">
+                <div class="w-11 h-11 rounded-xl bg-cyan-500/25 border border-cyan-400/50 flex items-center justify-center shrink-0">
+                    <i data-lucide="navigation" class="w-5 h-5 text-cyan-300"></i>
+                </div>
+                <div>
+                    <div class="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                        সবচেয়ে কাছে নামবে (Closest Drop-off)
+                    </div>
+                    <div id="nearest-details" class="text-sm sm:text-base font-bold text-white mt-0.5">
+                        No passengers added yet (সিটে ক্লিক করে যাত্রী যোগ করুন)
+                    </div>
+                </div>
+            </div>
+            <div class="flex items-center gap-3 shrink-0">
+                <div class="text-right">
+                    <div class="text-[10px] uppercase text-slate-400 font-semibold">Distance Away</div>
+                    <div id="nearest-dist" class="text-2xl font-extrabold text-cyan-300">-- km</div>
+                </div>
+                <button onclick="focusNearestOnMap()" class="px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition active:scale-95">
+                    <i data-lucide="crosshair" class="w-4 h-4"></i>
+                    <span>Show</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- Main Workspace Grid: 3D Seat Map (Left) + Live Map (Right) -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+
+            <!-- Left Column: ONLY the Selected Bus 3D Seat Map -->
+            <div class="xl:col-span-6 glass rounded-3xl p-4 sm:p-5 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h2 id="bus-title-label" class="text-lg font-bold text-white">Suite Class Seat Map</h2>
+                        <p class="text-xs text-slate-400">যেকোনো সিটে ক্লিক করে নাম, ফোন ও ড্রপ-অফ নোট করুন</p>
+                    </div>
+                    <div class="flex items-center gap-3 text-[11px] font-medium">
+                        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-red-500 inline-block shadow"></span> Male</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-pink-500 inline-block shadow"></span> Female</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-white/20 border border-white/40 inline-block"></span> Empty</span>
+                    </div>
+                </div>
+
+                <div id="seat-map-container" class="bus-3d-stage space-y-5"></div>
+            </div>
+
+            <!-- Right Column: Live Dark Map & Route Simulator -->
+            <div class="xl:col-span-6 space-y-5">
+                <div class="glass rounded-3xl p-4 sm:p-5 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                                <i data-lucide="map" class="w-5 h-5 text-cyan-400"></i>
+                                <span>Live Drop-off Map (লাইভ ম্যাপ)</span>
+                            </h2>
+                            <p id="current-loc-label" class="text-xs text-slate-400">Current: Chandra</p>
+                        </div>
+                        <button onclick="locateMeGPS()" class="px-3.5 py-2.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-300 text-xs font-semibold flex items-center gap-1.5 transition active:scale-95">
+                            <i data-lucide="locate-fixed" class="w-4 h-4"></i>
+                            <span>Locate Me (GPS)</span>
+                        </button>
+                    </div>
+
+                    <div id="map" class="border border-white/10 shadow-inner"></div>
+
+                    <div class="bg-slate-900/70 rounded-2xl p-3.5 border border-white/5 space-y-2">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-emerald-400 font-semibold flex items-center gap-1.5">
+                                <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+                                Route Simulator (বাস কোথায় আছে)
+                            </span>
+                            <span id="sim-stop-name" class="text-cyan-300 font-bold">Chandra</span>
+                        </div>
+                        <input id="route-slider" type="range" min="0" max="57" value="0" step="1" oninput="onRouteSliderChange(this.value)" class="w-full">
+                        <div class="flex justify-between text-[10px] text-slate-400 font-medium">
+                            <span id="sim-start-label">Chandra</span>
+                            <span>Cumilla</span>
+                            <span>Feni</span>
+                            <span>Chattogram</span>
+                            <span id="sim-end-label">Cox's Bazar</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Passenger List & Drop-off Notes Table -->
+        <section class="glass rounded-3xl p-4 sm:p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                        <i data-lucide="clipboard-list" class="w-5 h-5 text-emerald-400"></i>
+                        <span>Passenger Drop-off Notes (যাত্রীর তালিকা ও নোট)</span>
+                    </h2>
+                    <p class="text-xs text-slate-400">শুধুমাত্র সিলেক্ট করা বাসের যাত্রী দেখাচ্ছে</p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="relative">
+                        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                        <input id="search-input" type="text" oninput="renderPassengerTable()" placeholder="Search seat, name, stop..." class="pl-9 pr-3 py-2 rounded-xl bg-slate-900/90 border border-white/10 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 w-52 sm:w-64">
+                    </div>
+                    <select id="sort-select" onchange="renderPassengerTable()" class="px-3 py-2 rounded-xl bg-slate-900/90 border border-white/10 text-xs sm:text-sm text-white focus:outline-none focus:border-cyan-400">
+                        <option value="distance">Sort: Nearest First</option>
+                        <option value="seat">Sort: Seat Number</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto rounded-2xl border border-white/10">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-400 border-b border-white/10">
+                            <th class="py-3 px-4">Seat</th>
+                            <th class="py-3 px-4">Passenger & Phone</th>
+                            <th class="py-3 px-4">Gender</th>
+                            <th class="py-3 px-4">Drop-off Location</th>
+                            <th class="py-3 px-4 text-right">Distance</th>
+                            <th class="py-3 px-4">Note (নোট)</th>
+                            <th class="py-3 px-4 text-right">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="passenger-tbody" class="divide-y divide-white/5 text-xs sm:text-sm"></tbody>
+                </table>
+            </div>
+        </section>
+
+    </div>
+
+    <!-- Seat Edit Modal -->
+    <div id="seat-modal" class="fixed inset-0 z-[90] hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+        <div class="glass-strong w-full max-w-md rounded-3xl p-5 sm:p-6 space-y-4 border border-cyan-400/30 shadow-2xl max-h-[92vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-white/10 pb-3">
+                <div class="flex items-center gap-3">
+                    <div id="modal-seat-badge" class="px-3 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 font-extrabold text-base">L-A1</div>
+                    <div>
+                        <h3 class="font-bold text-white text-base">Seat Details & Drop-off</h3>
+                        <p id="modal-bus-name" class="text-xs text-slate-400">Suite Class</p>
+                    </div>
+                </div>
+                <button onclick="closeSeatModal()" class="p-2 rounded-xl hover:bg-white/10 text-slate-400 hover:text-white transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="seat-form" onsubmit="saveSeatDetails(event)" class="space-y-3.5">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Gender / Status (অবস্থা)</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="seatStatus" value="male" class="peer sr-only" checked>
+                            <div class="py-2 text-center rounded-xl border border-white/15 bg-slate-900/80 text-xs font-semibold text-slate-300 peer-checked:bg-red-500/30 peer-checked:border-red-400 peer-checked:text-red-200 transition">Male (পুরুষ)</div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="seatStatus" value="female" class="peer sr-only">
+                            <div class="py-2 text-center rounded-xl border border-white/15 bg-slate-900/80 text-xs font-semibold text-slate-300 peer-checked:bg-pink-500/30 peer-checked:border-pink-400 peer-checked:text-pink-200 transition">Female (মহিলা)</div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="seatStatus" value="available" class="peer sr-only">
+                            <div class="py-2 text-center rounded-xl border border-white/15 bg-slate-900/80 text-xs font-semibold text-slate-300 peer-checked:bg-white/20 peer-checked:border-white peer-checked:text-white transition">Empty (খালি)</div>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Passenger Name (নাম)</label>
+                        <input id="modal-name" type="text" placeholder="e.g. Rahim Uddin" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-white/15 text-sm text-white focus:outline-none focus:border-cyan-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Mobile Number (মোবাইল)</label>
+                        <input id="modal-phone" type="tel" placeholder="017xxxxxxxx" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-white/15 text-sm text-white focus:outline-none focus:border-cyan-400">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Drop-off Location (কোথায় নামবে)</label>
+                    <select id="modal-stop" onchange="toggleCustomStopInput()" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-white/15 text-sm text-white focus:outline-none focus:border-cyan-400"></select>
+                </div>
+
+                <div id="custom-stop-wrapper" class="hidden">
+                    <label class="block text-xs font-semibold text-amber-300 mb-1">Custom Location Name (অন্যান্য জায়গার নাম)</label>
+                    <input id="modal-custom-stop" type="text" placeholder="Type exact stop name..." class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-amber-400/50 text-sm text-white focus:outline-none focus:border-amber-300">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Supervisor Note (নোট)</label>
+                    <textarea id="modal-note" rows="2" placeholder="e.g. Luggage in bunker, call 15 min before..." class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-white/15 text-sm text-white focus:outline-none focus:border-cyan-400"></textarea>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-2">
+                    <button type="button" onclick="freeCurrentSeat()" class="px-3 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-300 text-xs font-semibold transition">
+                        Remove / Free Seat
+                    </button>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="closeSeatModal()" class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs sm:text-sm font-semibold transition">Cancel</button>
+                        <button type="submit" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-lg shadow-cyan-500/25 transition active:scale-95">Save (সেভ)</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. COMPREHENSIVE BUS STANDS (Chandra → Cox's Bazar) ---
+        const BASE_STOPS = [
+            { name: "Chandra", lat: 24.0410, lng: 90.2440 },
+            { name: "Zirani", lat: 23.9982, lng: 90.2584 },
+            { name: "Ashulia / Baipail", lat: 23.9436, lng: 90.2738 },
+            { name: "Savar", lat: 23.8483, lng: 90.2667 },
+            { name: "Hemayetpur", lat: 23.7966, lng: 90.2725 },
+            { name: "Gabtoli", lat: 23.7837, lng: 90.3442 },
+            { name: "Technical", lat: 23.7805, lng: 90.3526 },
+            { name: "Kalyanpur", lat: 23.7791, lng: 90.3602 },
+            { name: "Shyamoli", lat: 23.7745, lng: 90.3654 },
+            { name: "College Gate", lat: 23.7675, lng: 90.3712 },
+            { name: "Asad Gate", lat: 23.7604, lng: 90.3731 },
+            { name: "Farmgate", lat: 23.7575, lng: 90.3895 },
+            { name: "Kawran Bazar", lat: 23.7510, lng: 90.3935 },
+            { name: "Panthapath", lat: 23.7516, lng: 90.3852 },
+            { name: "Shahbagh", lat: 23.7385, lng: 90.3958 },
+            { name: "Arambagh", lat: 23.7320, lng: 90.4198 },
+            { name: "Fakirapool", lat: 23.7336, lng: 90.4150 },
+            { name: "Sayedabad", lat: 23.7155, lng: 90.4275 },
+            { name: "Jatrabari", lat: 23.7104, lng: 90.4349 },
+            { name: "Kanchpur", lat: 23.7029, lng: 90.5175 },
+            { name: "Madanpur", lat: 23.6942, lng: 90.5582 },
+            { name: "Meghna Ghat", lat: 23.6115, lng: 90.6122 },
+            { name: "Gouripur", lat: 23.5415, lng: 90.7132 },
+            { name: "Daudkandi", lat: 23.5342, lng: 90.7185 },
+            { name: "Eliotganj", lat: 23.5035, lng: 90.8588 },
+            { name: "Chandina", lat: 23.4892, lng: 90.9995 },
+            { name: "Nimsar", lat: 23.4675, lng: 91.0762 },
+            { name: "Cumilla (Paduar Bazar / Kotbari / Cantonment)", lat: 23.4335, lng: 91.1611 },
+            { name: "Mia Bazar", lat: 23.2755, lng: 91.2682 },
+            { name: "Chauddagram", lat: 23.2265, lng: 91.3155 },
+            { name: "Feni (Mohipal)", lat: 23.0159, lng: 91.3976 },
+            { name: "Baraiyarhat", lat: 22.8855, lng: 91.5295 },
+            { name: "Mirsarai", lat: 22.7706, lng: 91.5731 },
+            { name: "Sitakunda", lat: 22.6200, lng: 91.6600 },
+            { name: "Kumira", lat: 22.5025, lng: 91.7175 },
+            { name: "Bhatiari", lat: 22.4355, lng: 91.7412 },
+            { name: "AK Khan", lat: 22.3683, lng: 91.7873 },
+            { name: "GEC", lat: 22.3591, lng: 91.8215 },
+            { name: "Dampara", lat: 22.3536, lng: 91.8194 },
+            { name: "Lalkhan Bazar", lat: 22.3465, lng: 91.8198 },
+            { name: "New Market", lat: 22.3342, lng: 91.8322 },
+            { name: "Karnaphuli Bridge", lat: 22.3235, lng: 91.8562 },
+            { name: "Shantirhat", lat: 22.3095, lng: 91.9285 },
+            { name: "Patiya", lat: 22.2954, lng: 91.9790 },
+            { name: "Dohazari", lat: 22.1592, lng: 92.0672 },
+            { name: "Keranihat", lat: 22.1042, lng: 92.0885 },
+            { name: "Lohagara", lat: 22.0200, lng: 92.1000 },
+            { name: "Chunati", lat: 21.9245, lng: 92.0942 },
+            { name: "Chakaria", lat: 21.7848, lng: 92.0785 },
+            { name: "Dulahazara", lat: 21.6655, lng: 92.0762 },
+            { name: "Khutakhali", lat: 21.5912, lng: 92.0642 },
+            { name: "Eidgah", lat: 21.5225, lng: 92.0725 },
+            { name: "Ramu", lat: 21.4324, lng: 92.1011 },
+            { name: "Link Road", lat: 21.4195, lng: 92.0385 },
+            { name: "Kalatoli", lat: 21.4215, lng: 91.9845 },
+            { name: "Sugandha", lat: 21.4272, lng: 91.9765 },
+            { name: "Laboni", lat: 21.4335, lng: 91.9695 },
+            { name: "Cox's Bazar Terminal", lat: 21.4272, lng: 92.0058 }
+        ];
+
+        const STORAGE_KEY = 'chandra_cox_supervisor_empty_v2';
+        const OTHERS_VALUE = '__OTHERS__';
+
+        const BUS_META = {
+            suite: { title: "Suite Class (সুইট ক্লাস)", total: 43 },
+            sleeper: { title: "Sleeper Coach (স্লিপার কোচ)", total: 30 },
+            economy: { title: "Economy AC (ইকোনমি এসি)", total: 40 }
+        };
+
+        // --- 2. GENERATE ALL EMPTY SEATS (0 Filled, 0 Booked) ---
+        function generateEmptyData() {
+            const suiteSeats = {};
+            const suiteLowerIds = [
+                'L-A1','L-A3','L-A4', 'L-B1','L-B3','L-B4', 'L-C1','L-C3','L-C4',
+                'L-D1','L-D3','L-D4', 'L-E1','L-E3','L-E4', 'L-F1','L-F3','L-F4',
+                'L-G1','L-G3','L-G4', 'L-H1','L-H3','L-H4', 'L-I1','L-I2','L-I3','L-I4'
+            ];
+            const suiteUpperIds = [
+                'U-A1','U-A3','U-A4', 'U-B1','U-B3','U-B4', 'U-C1','U-C3','U-C4',
+                'U-D1','U-D3','U-D4', 'U-E1','U-E3','U-E4'
+            ];
+            [...suiteLowerIds, ...suiteUpperIds].forEach(id => {
+                suiteSeats[id] = { id, status: 'available', name: '', phone: '', stop: '', customStop: '', note: '' };
+            });
+
+            const sleeperSeats = {};
+            ['L','U'].forEach(deck => {
+                ['A','B','C','D','E'].forEach(r => {
+                    [1,3,4].forEach(c => {
+                        const id = `${deck}-${r}${c}`;
+                        sleeperSeats[id] = { id, status: 'available', name: '', phone: '', stop: '', customStop: '', note: '' };
+                    });
+                });
+            });
+
+            const ecoSeats = {};
+            ['A','B','C','D','E','F','G','H','I','J'].forEach(r => {
+                [1,2,3,4].forEach(c => {
+                    const id = `${r}-${c}`;
+                    ecoSeats[id] = { id, status: 'available', name: '', phone: '', stop: '', customStop: '', note: '' };
+                });
+            });
+
+            return { suite: suiteSeats, sleeper: sleeperSeats, economy: ecoSeats };
+        }
+
+        // --- 3. STATE ---
+        let appData = {};
+        let currentBus = 'suite';
+        let direction = 'going'; // 'going' or 'return'
+        let editingSeatId = null;
+        let currentLocation = { lat: BASE_STOPS[0].lat, lng: BASE_STOPS[0].lng, label: BASE_STOPS[0].name };
+        let map, supervisorMarker, routeLine, stopMarkersLayer;
+        let nearestSeatInfo = null;
+
+        function getOrderedStops() {
+            return direction === 'going' ? BASE_STOPS : [...BASE_STOPS].reverse();
+        }
+
+        function loadData() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                appData = raw ? JSON.parse(raw) : generateEmptyData();
+            } catch (e) {
+                appData = generateEmptyData();
+            }
+        }
+
+        function persistData() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+        }
+
+        function populateStopDropdown() {
+            const stops = getOrderedStops();
+            const sel = document.getElementById('modal-stop');
+            sel.innerHTML = stops.map(s => `<option value="${s.name}">${s.name}</option>`).join('') +
+                `<option value="${OTHERS_VALUE}">Others (অন্যান্য জায়গা)</option>`;
+        }
+
+        function setDirection(dir) {
+            direction = dir;
+            const goingBtn = document.getElementById('dir-going');
+            const returnBtn = document.getElementById('dir-return');
+            const title = document.getElementById('header-route-title');
+
+            if (dir === 'going') {
+                goingBtn.className = "px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-lg";
+                returnBtn.className = "px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition bg-slate-900/80 text-slate-300 border border-white/10 hover:border-cyan-400/40";
+                title.textContent = "Chandra → Cox's Bazar";
+                document.getElementById('sim-start-label').textContent = "Chandra";
+                document.getElementById('sim-end-label').textContent = "Cox's Bazar";
+            } else {
+                returnBtn.className = "px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-lg";
+                goingBtn.className = "px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition bg-slate-900/80 text-slate-300 border border-white/10 hover:border-cyan-400/40";
+                title.textContent = "Cox's Bazar → Chandra";
+                document.getElementById('sim-start-label').textContent = "Cox's Bazar";
+                document.getElementById('sim-end-label').textContent = "Chandra";
+            }
+
+            const stops = getOrderedStops();
+            document.getElementById('route-slider').value = 0;
+            currentLocation = { lat: stops[0].lat, lng: stops[0].lng, label: stops[0].name };
+            document.getElementById('sim-stop-name').textContent = stops[0].name;
+            document.getElementById('current-loc-label').textContent = `Current: ${stops[0].name}`;
+
+            populateStopDropdown();
+            renderAll();
+            showToast(dir === 'going' ? "Route set: Chandra → Cox's Bazar" : "Route set: Cox's Bazar → Chandra");
+        }
+
+        // --- 4. CLEAR ALL MODAL ---
+        function openClearModal() {
+            const modal = document.getElementById('clear-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeClearModal() {
+            const modal = document.getElementById('clear-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+        // --- 6. LEAFLET ORIGINAL MAP (OpenStreetMap - Locked to Bangladesh) ---
+        function initMap() {
+            const bangladeshBounds = L.latLngBounds(
+                [20.5, 88.0], // Southwest Bangladesh
+                [26.7, 92.7]  // Northeast Bangladesh
+            );
+
+            map = L.map('map', {
+                zoomControl: true,
+                maxBounds: bangladeshBounds,
+                maxBoundsViscosity: 1.0,
+                minZoom: 6,
+                maxZoom: 18
+            }).setView([22.75, 91.20], 7);
+
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap contributors',
+                minZoom: 6,
+                maxZoom: 18,
+                bounds: bangladeshBounds
+            }).addTo(map);
+
+            const latlngs = BASE_STOPS.map(s => [s.lat, s.lng]);
+
+            // Subtle glowing route border
+            L.polyline(latlngs, {
+                color: '#06b6d4',
+                weight: 10,
+                opacity: 0.22,
+                lineCap: 'round',
+                lineJoin: 'round'
+            }).addTo(map);
+
+            // Crisp dashed route line
+            routeLine = L.polyline(latlngs, {
+                color: '#22d3ee',
+                weight: 4,
+                opacity: 0.9,
+                dashArray: '8, 8'
+            }).addTo(map);
+
+            stopMarkersLayer = L.layerGroup().addTo(map);
+
+            const busIcon = L.divIcon({
+                className: 'custom-bus-marker',
+                html: `<div style="width:22px;height:22px;border-radius:50%;background:#10b981;border:3px solid #fff;box-shadow:0 0 18px #10b981,0 0 30px #22d3ee;"></div>`,
+                iconSize: [22, 22],
+                iconAnchor: [11, 11]
+            });
+
+            supervisorMarker = L.marker([currentLocation.lat, currentLocation.lng], { icon: busIcon })
+                .addTo(map)
+                .bindPopup(`<b>Your Bus (বর্তমান অবস্থান)</b><br>${currentLocation.label}`);
+        }
+
+        function updateMapMarkers() {
+            if (!map) return;
+            stopMarkersLayer.clearLayers();
+            supervisorMarker.setLatLng([currentLocation.lat, currentLocation.lng]);
+            supervisorMarker.setPopupContent(`<b>Your Bus (বর্তমান অবস্থান)</b><br>${currentLocation.label}`);
+
+            const seats = Object.values(appData[currentBus]).filter(s => s.status !== 'available' && s.stop && s.stop !== OTHERS_VALUE);
+            const grouped = {};
+            seats.forEach(s => {
+                if (!grouped[s.stop]) grouped[s.stop] = [];
+                grouped[s.stop].push(s);
+            });
+
+            Object.entries(grouped).forEach(([stopName, list]) => {
+                const coords = getStopCoords(stopName);
+                if (!coords) return;
+                const dist = calcDistanceKm(currentLocation.lat, currentLocation.lng, coords.lat, coords.lng).toFixed(1);
+                const isNearest = nearestSeatInfo && nearestSeatInfo.stop === stopName;
+
+                const markerIcon = L.divIcon({
+                    className: 'drop-marker',
+                    html: `<div style="padding:2px 7px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;background:${isNearest ? '#06b6d4' : '#f43f5e'};color:${isNearest ? '#070b14' : '#fff'};border:2px solid #fff;box-shadow:0 0 14px ${isNearest ? '#22d3ee' : 'rgba(244,63,94,0.7)'};">${list.length} Seat${list.length > 1 ? 's' : ''}</div>`,
+                    iconSize: [60, 22],
+                    iconAnchor: [30, 11]
+                });
+
+                const seatTags = list.map(p => `${p.id} (${p.name || 'Passenger'})`).join('<br>');
+                L.marker([coords.lat, coords.lng], { icon: markerIcon })
+                    .addTo(stopMarkersLayer)
+                    .bindPopup(`<div class="text-xs"><div class="font-bold text-cyan-300 text-sm mb-1">${stopName}</div><div class="text-emerald-300 font-semibold mb-1.5">${dist} km away</div>${seatTags}</div>`);
+            });
+        }
+
+        function onRouteSliderChange(val) {
+            const stops = getOrderedStops();
+            const stop = stops[parseInt(val, 10)] || stops[0];
+            currentLocation = { lat: stop.lat, lng: stop.lng, label: stop.name };
+            document.getElementById('sim-stop-name').textContent = stop.name;
+            document.getElementById('current-loc-label').textContent = `Current: ${stop.name}`;
+            renderAll();
+            map.panTo([stop.lat, stop.lng], { animate: true });
+        }
+
+        function locateMeGPS() {
+            if (!navigator.geolocation) {
+                showToast("GPS not supported on this device.");
+                return;
+            }
+            showToast("Getting live GPS location...");
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    currentLocation = {
+                        lat: pos.coords.latitude,
+                        lng: pos.coords.longitude,
+                        label: `Live GPS (${pos.coords.latitude.toFixed(3)}, ${pos.coords.longitude.toFixed(3)})`
+                    };
+                    document.getElementById('current-loc-label').textContent = `Current: ${currentLocation.label}`;
+                    renderAll();
+                    map.setView([currentLocation.lat, currentLocation.lng], 10);
+                    showToast("Live GPS location updated!");
+                },
+                () => showToast("GPS denied. Use the Route Simulator slider instead."),
+                { enableHighAccuracy: true, timeout: 8000 }
+            );
+        }
+
+        function focusNearestOnMap() {
+            if (!nearestSeatInfo) return;
+            const c = getStopCoords(nearestSeatInfo.stop);
+            if (c) map.setView([c.lat, c.lng], 11, { animate: true });
+        }
+
+        // --- 7. RENDERING ---
+        function switchBus(busKey) {
+            currentBus = busKey;
+            ['suite', 'sleeper', 'economy'].forEach(k => {
+                const el = document.getElementById(`tab-${k}`);
+                if (k === busKey) {
+                    el.classList.add('active', 'border-cyan-400/50', 'bg-gradient-to-br', 'from-cyan-500/25', 'via-slate-900/90', 'to-slate-950/90');
+                    el.classList.remove('border-white/10', 'bg-slate-900/75');
+                } else {
+                    el.classList.remove('active', 'border-cyan-400/50', 'bg-gradient-to-br', 'from-cyan-500/25', 'via-slate-900/90', 'to-slate-950/90');
+                    el.classList.add('border-white/10', 'bg-slate-900/75');
+                }
+            });
+            document.getElementById('bus-title-label').textContent = `${BUS_META[busKey].title} Seat Map`;
+            renderAll();
+        }
+
+        function getDisplayStop(seat) {
+            if (seat.stop === OTHERS_VALUE) {
+                return seat.customStop ? `Others: ${seat.customStop}` : 'Others (অন্যান্য)';
+            }
+            return seat.stop || '—';
+        }
+
+        function computeStatsAndNearest() {
+            const seats = Object.values(appData[currentBus]);
+            const sold = seats.filter(s => s.status !== 'available');
+            const males = sold.filter(s => s.status === 'male').length;
+            const females = sold.filter(s => s.status === 'female').length;
+            const avail = seats.length - sold.length;
+
+            document.getElementById('stat-total').textContent = seats.length;
+            document.getElementById('stat-sold').textContent = sold.length;
+            document.getElementById('stat-mf').textContent = `(${males}M / ${females}F)`;
+            document.getElementById('stat-avail').textContent = avail;
+            document.getElementById('stat-dropoffs').textContent = sold.length;
+
+            const mappable = sold.filter(s => s.stop && s.stop !== OTHERS_VALUE && getStopCoords(s.stop));
+            if (mappable.length === 0) {
+                nearestSeatInfo = null;
+                document.getElementById('nearest-details').textContent = sold.length === 0
+                    ? "No passengers added yet (সিটে ক্লিক করে যাত্রী যোগ করুন)"
+                    : "All booked passengers have custom 'Others' drop-offs.";
+                document.getElementById('nearest-dist').textContent = "-- km";
+                return;
+            }
+
+            let minDist = Infinity;
+            let closest = null;
+            mappable.forEach(s => {
+                const coords = getStopCoords(s.stop);
+                const d = calcDistanceKm(currentLocation.lat, currentLocation.lng, coords.lat, coords.lng);
+                if (d < minDist) {
+                    minDist = d;
+                    closest = { ...s, dist: d };
+                }
+            });
+
+            nearestSeatInfo = closest;
+            document.getElementById('nearest-details').innerHTML = `
+                <span class="px-2 py-0.5 rounded-lg bg-cyan-400/20 text-cyan-300 font-extrabold mr-1.5">${closest.id}</span>
+                <span>${closest.name || 'Passenger'}</span> → <span class="text-emerald-300">${closest.stop}</span>
+            `;
+            document.getElementById('nearest-dist').textContent = `${closest.dist.toFixed(1)} km`;
+        }
+
+        function seatHTML(seat) {
+            const cls = seat.status === 'male' ? 'seat-male' : (seat.status === 'female' ? 'seat-female' : 'seat-available');
+            const isNearest = nearestSeatInfo && nearestSeatInfo.id === seat.id;
+            const subLabel = seat.status === 'available'
+                ? 'Empty'
+                : (seat.stop === OTHERS_VALUE ? (seat.customStop || 'Others') : (seat.stop || '').split(' ')[0]);
+            return `
+                <button onclick="openSeatModal('${seat.id}')" class="seat-btn ${cls} ${isNearest ? 'seat-nearest' : ''} rounded-xl py-2.5 px-1 flex flex-col items-center justify-center min-h-[46px] w-full">
+                    <span class="text-xs font-extrabold tracking-tight">${seat.id}</span>
+                    <span class="text-[9px] ${seat.status === 'available' ? 'opacity-60' : 'opacity-90'} truncate max-w-[92%]">${subLabel}</span>
+                </button>
+            `;
+        }
+
+        function renderSeatMap() {
+            const container = document.getElementById('seat-map-container');
+            const seats = appData[currentBus];
+
+            if (currentBus === 'suite') {
+                const lowerRows = ['A','B','C','D','E','F','G','H'];
+                const upperRows = ['A','B','C','D','E'];
+                container.innerHTML = `
+                    <div class="bus-deck-card bg-slate-900/70 rounded-2xl p-3.5 border border-emerald-500/25 space-y-2.5">
+                        <div class="flex items-center justify-between text-xs font-bold text-emerald-300 border-b border-white/10 pb-2">
+                            <span>LOWER DECK (নিচ তলা) • 28 Seats</span>
+                            <span class="text-slate-400 font-medium">Driver Front ↑</span>
+                        </div>
+                        <div class="space-y-2">
+                            ${lowerRows.map(r => `
+                                <div class="grid grid-cols-4 gap-2 items-center">
+                                    ${seatHTML(seats[`L-${r}1`])}
+                                    <div class="text-center text-[10px] text-slate-600 font-mono">│</div>
+                                    ${seatHTML(seats[`L-${r}3`])}
+                                    ${seatHTML(seats[`L-${r}4`])}
+                                </div>
+                            `).join('')}
+                            <div class="grid grid-cols-4 gap-2 pt-1">
+                                ${seatHTML(seats['L-I1'])}
+                                ${seatHTML(seats['L-I2'])}
+                                ${seatHTML(seats['L-I3'])}
+                                ${seatHTML(seats['L-I4'])}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bus-deck-card bg-slate-900/70 rounded-2xl p-3.5 border border-cyan-500/25 space-y-2.5">
+                        <div class="flex items-center justify-between text-xs font-bold text-cyan-300 border-b border-white/10 pb-2">
+                            <span>UPPER DECK (উপর তলা) • 15 Seats</span>
+                            <span class="text-slate-400 font-medium">1x2 Sleeper</span>
+                        </div>
+                        <div class="space-y-2">
+                            ${upperRows.map(r => `
+                                <div class="grid grid-cols-4 gap-2 items-center">
+                                    ${seatHTML(seats[`U-${r}1`])}
+                                    <div class="text-center text-[10px] text-slate-600 font-mono">│</div>
+                                    ${seatHTML(seats[`U-${r}3`])}
+                                    ${seatHTML(seats[`U-${r}4`])}
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            } else if (currentBus === 'sleeper') {
+                const rows = ['A','B','C','D','E'];
+                container.innerHTML = `
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div class="bus-deck-card bg-slate-900/70 rounded-2xl p-3.5 border border-purple-500/25 space-y-2.5">
+                            <div class="text-xs font-bold text-purple-300 border-b border-white/10 pb-2">LOWER DECK (নিচ তলা) • 15</div>
+                            ${rows.map(r => `
+                                <div class="grid grid-cols-4 gap-1.5 items-center">
+                                    ${seatHTML(seats[`L-${r}1`])}
+                                    <div class="text-center text-[9px] text-slate-600">│</div>
+                                    ${seatHTML(seats[`L-${r}3`])}
+                                    ${seatHTML(seats[`L-${r}4`])}
+                                </div>
+                            `).join('')}
+                        </div>
+                        <div class="bus-deck-card bg-slate-900/70 rounded-2xl p-3.5 border border-cyan-500/25 space-y-2.5">
+                            <div class="text-xs font-bold text-cyan-300 border-b border-white/10 pb-2">UPPER DECK (উপর তলা) • 15</div>
+                            ${rows.map(r => `
+                                <div class="grid grid-cols-4 gap-1.5 items-center">
+                                    ${seatHTML(seats[`U-${r}1`])}
+                                    <div class="text-center text-[9px] text-slate-600">│</div>
+                                    ${seatHTML(seats[`U-${r}3`])}
+                                    ${seatHTML(seats[`U-${r}4`])}
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            } else {
+                const rows = ['A','B','C','D','E','F','G','H','I','J'];
+                container.innerHTML = `
+                    <div class="bus-deck-card bg-slate-900/70 rounded-2xl p-3.5 border border-emerald-500/25 space-y-2">
+                        <div class="flex items-center justify-between text-xs font-bold text-emerald-300 border-b border-white/10 pb-2">
+                            <span>SINGLE DECK (2x2 AC) • 40 Seats</span>
+                            <span class="text-slate-400 font-medium">Driver Front ↑</span>
+                        </div>
+                        ${rows.map(r => `
+                            <div class="grid grid-cols-5 gap-2 items-center">
+                                ${seatHTML(seats[`${r}-1`])}
+                                ${seatHTML(seats[`${r}-2`])}
+                                <div class="text-center text-[10px] text-slate-600 font-mono">║</div>
+                                ${seatHTML(seats[`${r}-3`])}
+                                ${seatHTML(seats[`${r}-4`])}
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            }
+        }
+
+        function renderPassengerTable() {
+            const tbody = document.getElementById('passenger-tbody');
+            const query = document.getElementById('search-input').value.trim().toLowerCase();
+            const sortBy = document.getElementById('sort-select').value;
+
+            let list = Object.values(appData[currentBus])
+                .filter(s => s.status !== 'available')
+                .map(s => {
+                    const c = getStopCoords(s.stop);
+                    return {
+                        ...s,
+                        displayStop: getDisplayStop(s),
+                        dist: c ? calcDistanceKm(currentLocation.lat, currentLocation.lng, c.lat, c.lng) : null
+                    };
+                });
+
+            if (query) {
+                list = list.filter(s =>
+                    s.id.toLowerCase().includes(query) ||
+                    (s.name || '').toLowerCase().includes(query) ||
+                    (s.phone || '').toLowerCase().includes(query) ||
+                    s.displayStop.toLowerCase().includes(query) ||
+                    (s.note || '').toLowerCase().includes(query)
+                );
+            }
+
+            if (sortBy === 'distance') {
+                list.sort((a, b) => (a.dist ?? 9999) - (b.dist ?? 9999));
+            } else {
+                list.sort((a, b) => a.id.localeCompare(b.id));
+            }
+
+            if (list.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-slate-500">0 passengers recorded on this bus yet. Click any seat above to add.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = list.map((p, idx) => `
+                <tr class="hover:bg-white/5 transition ${idx === 0 && sortBy === 'distance' && p.dist !== null ? 'bg-cyan-500/10' : ''}">
+                    <td class="py-3 px-4 font-extrabold text-white whitespace-nowrap">${p.id}</td>
+                    <td class="py-3 px-4">
+                        <div class="font-semibold text-white">${p.name || 'Unnamed Passenger'}</div>
+                        <div class="text-[11px] text-slate-400">${p.phone || 'No phone'}</div>
+                    </td>
+                    <td class="py-3 px-4">
+                        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${p.status === 'female' ? 'bg-pink-500/20 text-pink-300' : 'bg-red-500/20 text-red-300'}">${p.status === 'female' ? 'Female' : 'Male'}</span>
+                    </td>
+                    <td class="py-3 px-4 text-emerald-300 font-medium whitespace-nowrap">${p.displayStop}</td>
+                    <td class="py-3 px-4 text-right font-extrabold text-cyan-300 whitespace-nowrap">${p.dist !== null ? p.dist.toFixed(1) + ' km' : '—'}</td>
+                    <td class="py-3 px-4 text-slate-300 max-w-[180px] truncate" title="${p.note || ''}">${p.note || '—'}</td>
+                    <td class="py-3 px-4 text-right">
+                        <button onclick="openSeatModal('${p.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/25 text-cyan-300 text-xs font-semibold transition">Edit</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function renderAll() {
+            computeStatsAndNearest();
+            renderSeatMap();
+            updateMapMarkers();
+            renderPassengerTable();
+            lucide.createIcons();
+        }
+
+        // --- 8. MODAL HANDLERS ---
+        function toggleCustomStopInput() {
+            const val = document.getElementById('modal-stop').value;
+            const wrap = document.getElementById('custom-stop-wrapper');
+            if (val === OTHERS_VALUE) {
+                wrap.classList.remove('hidden');
+            } else {
+                wrap.classList.add('hidden');
+            }
+        }
+
+        function openSeatModal(seatId) {
+            editingSeatId = seatId;
+            const seat = appData[currentBus][seatId];
+            document.getElementById('modal-seat-badge').textContent = seat.id;
+            document.getElementById('modal-bus-name').textContent = BUS_META[currentBus].title;
+            document.getElementById('modal-name').value = seat.name || '';
+            document.getElementById('modal-phone').value = seat.phone || '';
+            document.getElementById('modal-note').value = seat.note || '';
+
+            const defaultStop = getOrderedStops()[getOrderedStops().length - 1].name;
+            document.getElementById('modal-stop').value = seat.stop || defaultStop;
+            document.getElementById('modal-custom-stop').value = seat.customStop || '';
+            toggleCustomStopInput();
+
+            const statusVal = seat.status === 'available' ? 'male' : seat.status;
+            const radio = document.querySelector(`input[name="seatStatus"][value="${statusVal}"]`);
+            if (radio) radio.checked = true;
+
+            const modal = document.getElementById('seat-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeSeatModal() {
+            const modal = document.getElementById('seat-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            editingSeatId = null;
+        }
+
+        function freeCurrentSeat() {
+            if (!editingSeatId) return;
+            appData[currentBus][editingSeatId] = {
+                id: editingSeatId,
+                status: 'available',
+                name: '',
+                phone: '',
+                stop: '',
+                customStop: '',
+                note: ''
+            };
+            persistData();
+            closeSeatModal();
+            renderAll();
+            showToast(`Seat ${editingSeatId} cleared!`);
+        }
+
+        function saveSeatDetails(e) {
+            e.preventDefault();
+            if (!editingSeatId) return;
+            const status = document.querySelector('input[name="seatStatus"]:checked').value;
+            if (status === 'available') {
+                freeCurrentSeat();
+                return;
+            }
+            const stopVal = document.getElementById('modal-stop').value;
+            appData[currentBus][editingSeatId] = {
+                id: editingSeatId,
+                status,
+                name: document.getElementById('modal-name').value.trim(),
+                phone: document.getElementById('modal-phone').value.trim(),
+                stop: stopVal,
+                customStop: stopVal === OTHERS_VALUE ? document.getElementById('modal-custom-stop').value.trim() : '',
+                note: document.getElementById('modal-note').value.trim()
+            };
+            persistData();
+            closeSeatModal();
+            renderAll();
+            showToast(`Seat ${editingSeatId} saved!`);
+        }
+
+        // --- 9. EXCEL EXPORT (SheetJS) ---
+        function buildRowsForBus(busKey) {
+            const dirLabel = direction === 'going' ? "Chandra → Cox's Bazar" : "Cox's Bazar → Chandra";
+            return Object.values(appData[busKey]).map(s => {
+                const c = getStopCoords(s.stop);
+                const dist = (s.status === 'available' || !c) ? '' : calcDistanceKm(currentLocation.lat, currentLocation.lng, c.lat, c.lng).toFixed(1);
+                return {
+                    "Bus Category": BUS_META[busKey].title,
+                    "Direction": dirLabel,
+                    "Seat No": s.id,
+                    "Gender / Status": s.status.toUpperCase(),
+                    "Passenger Name": s.name || '',
+                    "Phone Number": s.phone || '',
+                    "Drop-off Stop": s.status === 'available' ? '' : getDisplayStop(s),
+                    "Distance (km)": dist,
+                    "Supervisor Note": s.note || ''
+                };
+            });
+        }
+
+        function exportCurrentBusExcel() {
+            const ws = XLSX.utils.json_to_sheet(buildRowsForBus(currentBus));
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, currentBus.toUpperCase());
+            XLSX.writeFile(wb, `Bus_${currentBus}_${direction}.xlsx`);
+            showToast(`Exported ${BUS_META[currentBus].title} to Excel!`);
+        }
+
+        function exportAllBusesExcel() {
+            const wb = XLSX.utils.book_new();
+            ['suite', 'sleeper', 'economy'].forEach(k => {
+                const ws = XLSX.utils.json_to_sheet(buildRowsForBus(k));
+                XLSX.utils.book_append_sheet(wb, ws, k.toUpperCase());
+            });
+            XLSX.writeFile(wb, `All_3_Buses_${direction}.xlsx`);
+            showToast("All 3 buses exported to Excel!");
+        }
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            document.getElementById('toast-msg').textContent = msg;
+            t.classList.remove('hidden');
+            clearTimeout(window.__toastTimer);
+            window.__toastTimer = setTimeout(() => t.classList.add('hidden'), 2800);
+        }
+
+        // --- 10. INIT ---
+        window.onload = function () {
+            populateStopDropdown();
+            loadData();
+            initMap();
+            renderAll();
+        };
+    </script>
+</body>
+</html>
+```
